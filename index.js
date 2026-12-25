@@ -345,6 +345,123 @@ async function loadUserFromCookie(req, res, next) {
 app.use(loadUserFromCookie);
 
 
+// Browser only. No Google script or request before explicit opt-in.
+function surveyCashConsent(id) {
+  const key = 'sc_statistics_v1';
+  const panel = document.getElementById('sc-consent');
+  const settings = document.getElementById('sc-settings');
+  const decline = document.getElementById('sc-decline');
+  const accept = document.getElementById('sc-accept');
+  const titles = { '/': 'Home', '/surveys': 'Surveys', '/games': 'Games' };
+  const path = location.pathname;
+  const eligible = Object.hasOwn(titles, path) &&
+    location.origin === 'https://surveycash.website' && window.top === window;
+  let started = false;
+  function read() {
+    try {
+      const record = JSON.parse(localStorage.getItem(key));
+      if (record && record.until > Date.now() &&
+          ['yes', 'no'].includes(record.choice)) return record.choice;
+    } catch {}
+    return null;
+  }
+  function stop() {
+    window['ga-disable-' + id] = true;
+    for (const name of ['_ga', '_ga_' + id.slice(2)]) {
+      document.cookie = name + '=; Path=/; Max-Age=0; Secure; SameSite=Lax';
+    }
+    if (started) location.reload();
+  }
+  function start() {
+    if (!eligible || started || read() !== 'yes') return;
+    started = true;
+    window['ga-disable-' + id] = false;
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { window.dataLayer.push(arguments); }
+    gtag('consent', 'default', {
+      analytics_storage: 'granted', ad_storage: 'denied',
+      ad_user_data: 'denied', ad_personalization: 'denied'
+    });
+    gtag('js', new Date());
+    const page = {
+      page_location: location.origin + path,
+      page_title: 'SurveyCash | ' + titles[path],
+      page_referrer: ''
+    };
+    gtag('set', page);
+    gtag('config', id, {
+      ...page, send_page_view: false, cookie_domain: 'none',
+      cookie_expires: 15552000, cookie_update: false,
+      allow_google_signals: false, allow_ad_personalization_signals: false
+    });
+    gtag('event', 'page_view', { ...page, send_to: id });
+    const script = document.createElement('script');
+    script.async = true;
+    script.referrerPolicy = 'no-referrer';
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+    document.head.appendChild(script);
+  }
+  function choose(choice) {
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        choice, at: Date.now(), until: Date.now() + 15552000000
+      }));
+    } catch {
+      if (choice === 'no') stop();
+      panel.querySelector('p').textContent = 'Your browser blocked saving this choice. You can continue without analytics.';
+      return;
+    }
+    panel.hidden = true;
+    settings.focus({ preventScroll: true });
+    if (choice === 'yes') start();
+    else stop();
+  }
+  settings.onclick = () => { panel.hidden = false; decline.focus(); };
+  decline.onclick = () => choose('no');
+  accept.onclick = () => choose('yes');
+  function sync() {
+    const choice = read();
+    panel.hidden = !!choice || !eligible;
+    if (choice === 'yes') start();
+    else if (started || choice === 'no') stop();
+  }
+  window.addEventListener('storage', e => {
+    if (!e.key || e.key === key) sync();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) sync(); });
+  sync();
+}
+
+function analyticsControls() {
+  const id = (process.env.GA4_MEASUREMENT_ID || '').trim();
+  if (!/^G-[A-Z0-9]{10}$/.test(id)) return '';
+  return `
+    <style>
+      #sc-settings { display:block; margin:12px auto; padding:10px; background:none;
+        border:0; color:#fbbf24; text-decoration:underline; font:inherit; font-size:14px; cursor:pointer }
+      #sc-consent[hidden] { display:none!important }
+      #sc-consent { position:fixed; bottom:calc(16px + env(safe-area-inset-bottom)); left:16px;
+        z-index:10000; box-sizing:border-box; width:min(418px,100% - 32px); padding:20px;
+        max-height:80vh; overflow:auto; background:#182338; color:#fff; text-align:left;
+        border:1px solid #39475f; border-radius:16px; box-shadow:0 12px 40px #0005;
+        font:16px/1.45 system-ui,sans-serif }
+      #sc-consent p { font:14px/1.55 system-ui,sans-serif; margin:8px 0 16px; color:#d5deeb }
+      #sc-consent a { color:#fbbf24; text-decoration:underline }
+      #sc-consent div { display:flex; gap:10px }
+      #sc-consent button { flex:1; padding:12px 6px; background:#fbbf24; color:#111827;
+        border:0; border-radius:10px; font:bold 14px/1.5 system-ui,sans-serif; cursor:pointer }
+      #sc-consent button:hover { background:#fcd34d }
+      #sc-consent button:focus-visible, #sc-settings:focus-visible { outline:2px solid white; outline-offset:3px }
+    </style>
+    <button id="sc-settings" type="button" aria-controls="sc-consent">Cookie settings</button>
+    <aside id="sc-consent" aria-labelledby="sc-cookie-title" hidden>
+      <strong id="sc-cookie-title">Help improve SurveyCash</strong>
+      <p>We use essential cookies to keep you signed in. May we also use Google Analytics cookies to see which pages people visit and how often they return? You can change your choice in Cookie settings. <a href="/privacy#cookies" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+      <div><button id="sc-decline" type="button">Decline</button><button id="sc-accept" type="button">Accept</button></div>
+    </aside>
+    <script>(${surveyCashConsent.toString()})('${id}');</script>`;
+}
+
 function layout({ title, active, bodyHtml, loggedIn }) {
   const tab = (path, label) => {
     const isActive = active === path;
@@ -3150,6 +3267,7 @@ main{
 </div>
 
 
+  ${analyticsControls()}
   ${clientScript}
 </body>
 </html>`;
@@ -6053,7 +6171,7 @@ app.get('/privacy', (req, res) => {
       <body>
         <h1>Privacy Policy</h1>
 
-        <p><strong>Last updated: March 2026</strong></p>
+        <p><strong>Last updated: December 2026</strong></p>
 
         <p>
         SurveyCash respects your privacy and is committed to protecting your personal information.
@@ -6092,11 +6210,12 @@ app.get('/privacy', (req, res) => {
         with trusted partners only when necessary to provide surveys, offers, or rewards.
         </p>
 
-        <h3>Cookies</h3>
-        <p>
-        SurveyCash may use cookies or similar technologies to improve user experience,
-        analyze platform usage, and prevent fraudulent activity.
-        </p>
+        <h3 id="cookies">Cookies and optional analytics</h3>
+        <p>We use essential cookies for sign-in and account verification. SurveyCash works even if you decline analytics.</p>
+        <p>With your permission, Google Analytics measures visits to our home, Surveys and Games pages, repeat visits, device information and approximate location. Google processes this information to provide usage reports. We configure page views to exclude URL parameters and do not send your account email, survey answers or payout details as analytics events.</p>
+        <p>We remember your choice in this browser for 180 days using local storage. Analytics cookies (_ga and _ga_*) are set for up to 180 days. Choose Decline in Cookie settings to withdraw consent and remove these cookies in this browser. This does not erase previously collected data.
+        <a href="https://policies.google.com/technologies/partner-sites" style="color:#fbbf24" rel="noreferrer">How Google uses data</a>.</p>
+        ${analyticsControls()}
 
         <h3>Policy Updates</h3>
         <p>
