@@ -357,7 +357,9 @@ function surveyCashConsent(id) {
   const eligible = Object.hasOwn(titles, path) &&
     location.origin === 'https://surveycash.website' && window.top === window;
   let started = false;
+  let storageBlocked = false;
   function read() {
+    if (storageBlocked) return 'no';
     try {
       const record = JSON.parse(localStorage.getItem(key));
       if (record && record.until > Date.now() &&
@@ -368,9 +370,9 @@ function surveyCashConsent(id) {
   function stop() {
     window['ga-disable-' + id] = true;
     for (const name of ['_ga', '_ga_' + id.slice(2)]) {
-      document.cookie = name + '=; Path=/; Max-Age=0; Secure; SameSite=Lax';
+      try { document.cookie = name + '=; Path=/; Max-Age=0; Secure; SameSite=Lax'; } catch {}
     }
-    if (started) location.reload();
+    if (started && !storageBlocked) location.reload();
   }
   function start() {
     if (!eligible || started || read() !== 'yes') return;
@@ -406,10 +408,13 @@ function surveyCashConsent(id) {
       localStorage.setItem(key, JSON.stringify({
         choice, at: Date.now(), until: Date.now() + 15552000000
       }));
+      storageBlocked = false;
+      settings.textContent = 'Cookie settings';
     } catch {
-      if (choice === 'no') stop();
-      panel.querySelector('p').textContent = 'Your browser blocked saving this choice. You can continue without analytics.';
-      return;
+      try { localStorage.removeItem(key); } catch {}
+      storageBlocked = true;
+      choice = 'no';
+      settings.textContent = 'Cookie settings · Could not save preference. Analytics is off.';
     }
     panel.hidden = true;
     settings.focus({ preventScroll: true });
@@ -3266,6 +3271,9 @@ main{
   <a href="/privacy" target="_blank">Privacy Policy</a>.
 </div>
 
+
+    </div>
+  </div>
 
   ${analyticsControls()}
   ${clientScript}
