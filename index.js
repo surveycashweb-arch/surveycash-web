@@ -7023,8 +7023,23 @@ app.get('/cpx/postback', async (req, res) => {
     }
 
     const q = req.query || {};
+    // CPX Web signs the transaction ID only. Keep the independent token check above.
+    const postbackKey = process.env.CPX_APP_SECURITY_HASH?.trim() || CPX_APP_SECURE_HASH.trim();
+    if (!postbackKey) {
+      console.error('CPX postback verification is not configured');
+      return res.status(503).send('Retry');
+    }
+    const transId = q.trans_id;
+    if (typeof transId !== 'string' || !transId || transId !== transId.trim() ||
+        typeof q.hash !== 'string' || !/^[a-fA-F0-9]{32}$/.test(q.hash)) {
+      return res.status(403).send('Forbidden');
+    }
+    const expected = md5(transId + '-' + postbackKey);
+    if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(q.hash, 'hex'))) {
+      return res.status(403).send('Forbidden');
+    }
+
     const status = String(q.status || q.state || '').trim().toLowerCase();
-    const transId = String(q.trans_id || q.transaction_id || '').trim();
     const userId = String(q.user_id || q.ext_user_id || '').trim();
     const type = String(q.type || 'complete').trim().toLowerCase();
 
