@@ -71,7 +71,8 @@ const PORT = process.env.PORT || 6000;
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 
 const CPX_APP_ID = process.env.CPX_APP_ID || '30422';
-const CPX_APP_SECURE_HASH = process.env.CPX_APP_SECURE_HASH || '';
+const CPX_APP_SECURE_HASH =
+  process.env.CPX_APP_SECURITY_HASH?.trim() || process.env.CPX_APP_SECURE_HASH?.trim() || '';
 
 const USERS_FILE = path.join(__dirname, 'users.json');
 const BCRYPT_ROUNDS = 10;
@@ -7076,10 +7077,14 @@ app.get('/cpx/postback', async (req, res) => {
       String(localRaw).trim() !== '';
 
     const rawAmount = hasLocal ? localRaw : usdRaw;
-    const amount = Number(String(rawAmount ?? '').replace(',', '.'));
-
+    // CPX may send a signed amount on cancellation. Never turn a negative credit into a reward.
+    const raw = typeof rawAmount === 'string' ? rawAmount.trim() : '';
+    if (!/^-?[0-9]+(?:[.,][0-9]+)?$/.test(raw)) {
+      return res.status(503).send('Retry');
+    }
+    const signedAmount = Number(raw.replace(',', '.'));
+    const amount = isReversal ? Math.abs(signedAmount) : signedAmount;
     if (!Number.isFinite(amount) || amount <= 0) {
-      console.error('CPX invalid amount:', { transId, type });
       return res.status(503).send('Retry');
     }
 
@@ -7089,7 +7094,7 @@ app.get('/cpx/postback', async (req, res) => {
       ? Math.round(amount * 100)
       : Math.round(amount * 100 * 0.70);
 
-    if (cents <= 0) {
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 2147483647) {
       return res.status(503).send('Retry');
     }
 
@@ -7149,6 +7154,9 @@ app.get('/cpx/postback', async (req, res) => {
       } catch (e) {
         console.error('CPX reversal notification error:', e);
       }
+    } else if (result === 'review_required') {
+      // Recorded by the RPC, with no second balance change. Acknowledge to stop retries.
+      console.warn('CPX review required:', { transId, action });
     } else if (result !== 'already_processed') {
       console.error('CPX unresolved:', { transId, result });
       return res.status(503).send('Retry');
