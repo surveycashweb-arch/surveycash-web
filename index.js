@@ -7014,6 +7014,18 @@ app.post('/api/notifications/remove', async (req, res) => {
 
 app.get('/cpx/postback', async (req, res) => {
   try {
+    // Public Render traffic enters through Cloudflare. Do not fall back to
+    // client-supplied forwarding chains. Keep private network callers trusted.
+    const source = req.headers['cf-connecting-ip'];
+    const family = typeof source === 'string' && !source.includes('%')
+      ? require('node:net').isIP(source) : 0;
+    const allowed = (family === 4 && source === '157.90.97.92') ||
+      (family === 6 && new URL('http://[' + source + ']/').hostname === '[2a01:4f8:d0a:30ff::2]');
+    if (!allowed) {
+      console.warn('CPX postback denied: source IP');
+      return res.status(403).send('Forbidden');
+    }
+
     const token = String(req.query.token || '');
 
     if (
