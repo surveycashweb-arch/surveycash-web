@@ -4359,9 +4359,29 @@ app.get(['/', '/surveys'], async (req, res) => {
   text-align: center;
 }
 
-.sc-survey-status[hidden] {
+.sc-survey-status[hidden], .sc-service-note[hidden] {
   display: none !important;
 }
+
+.sc-survey-status:has(+ .sc-service-note:not([hidden])) { margin-bottom: 14px; }
+.sc-service-note {
+  width: min(100%,520px);
+  margin: 0 auto 45px;
+  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: #171f2e;
+  border: 1px solid rgba(251,191,36,.26);
+  border-radius: 18px;
+  color: #cbd5e1;
+  text-align: left;
+  font: inherit;
+}
+.sc-service-note svg { flex: none; color: #fbbf24; margin-top: 1px; }
+.sc-service-note strong { color: #fbbf24; font-size: 15px; line-height: 22px; }
+.sc-service-note p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
+.sc-service-note time { font-weight: 700; color: #f8fafc; white-space: nowrap; }
 
 /* RETRY BUTTON */
 
@@ -4546,6 +4566,17 @@ app.get(['/', '/surveys'], async (req, res) => {
       Finding surveys for you...
     </div>
 
+    <aside class="sc-service-note" id="sc-service-note" role="status" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><path d="M12 11v5M12 7.5v.1"/>
+      </svg>
+      <div>
+        <strong>Survey availability update</strong>
+        <p>We're working with our survey provider to resolve a technical issue. We hope to have surveys back by <time datetime="2026-12-31">December 31</time>.</p>
+        <p>Thanks for your patience!</p>
+      </div>
+    </aside>
+
     <div
       class="sc-survey-grid"
       id="sc-survey-grid"
@@ -4561,6 +4592,8 @@ app.get(['/', '/surveys'], async (req, res) => {
 
   var grid = document.getElementById('sc-survey-grid');
   var status = document.getElementById('sc-survey-status');
+  var notice = document.getElementById('sc-service-note');
+  var loadId = 0;
 
   function showStatus(message, retry) {
     status.hidden = false;
@@ -4701,6 +4734,8 @@ time.appendChild(document.createTextNode(
   }
 
   async function loadSurveys() {
+    var requestId = ++loadId;
+    notice.hidden = true;
     showStatus('Finding surveys for you...', false);
 
     try {
@@ -4711,6 +4746,8 @@ time.appendChild(document.createTextNode(
 
       var data = await response.json();
 
+      if (requestId !== loadId) return;
+      notice.hidden = !data.showServiceNotice || surveys.length > 0;
       if (!response.ok) {
         throw new Error(data.error || 'provider_unavailable');
       }
@@ -4719,9 +4756,11 @@ time.appendChild(document.createTextNode(
         ? data.surveys
         : [];
 
+      notice.hidden = !data.showServiceNotice || surveys.length > 0;
       renderSurveys();
 
     } catch (error) {
+      if (requestId !== loadId) return;
       if (surveys.length) {
         status.hidden = true;
         return;
@@ -6266,6 +6305,11 @@ location.href = '/';
 
 
 // CPX survey list - SurveyCashWeb
+// Temporary notice. Set SURVEY_NOTICE=off to disable it manually.
+let surveyNoticeActive = process.env.SURVEY_NOTICE !== 'off';
+function showServiceNotice() {
+  return surveyNoticeActive && Date.now() < Date.parse('2027-01-01T00:00:00+01:00');
+}
 const cpxSurveyListLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,
@@ -6334,6 +6378,7 @@ if (!ip || privateIp) {
 
     if (!upstream.ok) {
       return res.status(502).json({
+        showServiceNotice: showServiceNotice(),
         error: 'provider_unavailable'
       });
     }
@@ -6342,6 +6387,7 @@ if (!ip || privateIp) {
 
     if (payload?.status !== 'success') {
       return res.status(502).json({
+        showServiceNotice: showServiceNotice(),
         error: 'provider_unavailable'
       });
     }
@@ -6378,12 +6424,14 @@ const rewardCents = Math.round(
         s.reward > 0;
     });
 
-    return res.json({ surveys });
+    if (surveys.length) surveyNoticeActive = false;
+    return res.json({ surveys, showServiceNotice: showServiceNotice() });
 
   } catch (error) {
     console.error('CPX survey list error:', error.message);
 
     return res.status(502).json({
+      showServiceNotice: showServiceNotice(),
       error: 'provider_unavailable'
     });
   }
