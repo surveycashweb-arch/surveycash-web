@@ -4546,6 +4546,56 @@ app.get(['/', '/surveys'], async (req, res) => {
       Finding surveys for you...
     </div>
 
+    <style>
+.sc-service-note {
+  width: min(100%,520px);
+  margin: -31px auto 45px;
+  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: #171f2e;
+  border: 1px solid rgba(251,191,36,.26);
+  border-radius: 18px;
+  color: #cbd5e1;
+  text-align: left;
+  font: inherit;
+}
+.sc-service-note svg { flex: none; color: #fbbf24; margin-top: 1px; }
+.sc-service-note strong { color: #fbbf24; font-size: 15px; line-height: 22px; }
+.sc-service-note p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
+.sc-service-note time { font-weight: 700; color: #f8fafc; white-space: nowrap; }
+.sc-service-note[hidden] { display: none; }
+    </style>
+    <aside class="sc-service-note" id="sc-service-note" role="status" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/><path d="M12 11v5M12 7.5v.1"/>
+      </svg>
+      <div>
+        <strong>Survey availability update</strong>
+        <p>We're working with our survey provider to resolve a technical issue. We hope to have surveys back by <time datetime="2026-12-31">December 31</time>.</p>
+        <p>Thanks for your patience!</p>
+      </div>
+    </aside>
+    <script>
+      (function () {
+        var note = document.getElementById('sc-service-note');
+        var statusBox = document.getElementById('sc-survey-status');
+        var observer = new MutationObserver(updateNotice);
+        function updateNotice() {
+          if (statusBox.hidden || Date.now() >= Date.parse('2027-01-01T00:00:00+01:00')) {
+            observer.disconnect();
+            note.remove();
+            return;
+          }
+          note.hidden = !statusBox.querySelector('.sc-retry') ||
+            !(/No surveys available right now|Surveys could not be loaded/.test(statusBox.textContent));
+        }
+        observer.observe(statusBox, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+        updateNotice();
+      })();
+    </script>
+
     <div
       class="sc-survey-grid"
       id="sc-survey-grid"
