@@ -7152,7 +7152,8 @@ app.get('/cpx/postback', async (req, res) => {
 
     const q = req.query || {};
     // CPX Web signs the transaction ID only. Keep the independent token check above.
-    if (!CPX_APP_SECURE_HASH.trim()) {
+    const postbackKey = process.env.CPX_APP_SECURITY_HASH?.trim() || CPX_APP_SECURE_HASH.trim();
+    if (!postbackKey) {
       console.error('CPX postback verification is not configured');
       return res.status(503).send('Retry');
     }
@@ -7161,7 +7162,7 @@ app.get('/cpx/postback', async (req, res) => {
         typeof q.hash !== 'string' || !/^[a-fA-F0-9]{32}$/.test(q.hash)) {
       return res.status(403).send('Forbidden');
     }
-    const expected = md5(transId + '-' + CPX_APP_SECURE_HASH);
+    const expected = md5(transId + '-' + postbackKey);
     if (!crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(q.hash, 'hex'))) {
       return res.status(403).send('Forbidden');
     }
@@ -7203,10 +7204,14 @@ app.get('/cpx/postback', async (req, res) => {
       String(localRaw).trim() !== '';
 
     const rawAmount = hasLocal ? localRaw : usdRaw;
-    const amount = Number(String(rawAmount ?? '').replace(',', '.'));
-
+    // CPX may send a signed amount on cancellation. Never turn a negative credit into a reward.
+    const raw = typeof rawAmount === 'string' ? rawAmount.trim() : '';
+    if (!/^-?[0-9]+(?:[.,][0-9]+)?$/.test(raw)) {
+      return res.status(503).send('Retry');
+    }
+    const signedAmount = Number(raw.replace(',', '.'));
+    const amount = isReversal ? Math.abs(signedAmount) : signedAmount;
     if (!Number.isFinite(amount) || amount <= 0) {
-      console.error('CPX invalid amount:', { transId, type });
       return res.status(503).send('Retry');
     }
 
@@ -7216,7 +7221,7 @@ app.get('/cpx/postback', async (req, res) => {
       ? Math.round(amount * 100)
       : Math.round(amount * 100 * 0.70);
 
-    if (cents <= 0) {
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 2147483647) {
       return res.status(503).send('Retry');
     }
 
@@ -7276,6 +7281,9 @@ app.get('/cpx/postback', async (req, res) => {
       } catch (e) {
         console.error('CPX reversal notification error:', e);
       }
+    } else if (result === 'review_required') {
+      // Recorded by the RPC, with no second balance change. Acknowledge to stop retries.
+      console.warn('CPX review required:', { transId, action });
     } else if (result !== 'already_processed') {
       console.error('CPX unresolved:', { transId, result });
       return res.status(503).send('Retry');
