@@ -71,7 +71,8 @@ const PORT = process.env.PORT || 6000;
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 
 const CPX_APP_ID = process.env.CPX_APP_ID || '30422';
-const CPX_APP_SECURE_HASH = process.env.CPX_APP_SECURE_HASH || '';
+const CPX_APP_SECURE_HASH =
+  process.env.CPX_APP_SECURITY_HASH?.trim() || process.env.CPX_APP_SECURE_HASH?.trim() || '';
 
 const USERS_FILE = path.join(__dirname, 'users.json');
 const BCRYPT_ROUNDS = 10;
