@@ -4564,7 +4564,7 @@ app.get(['/', '/surveys'], async (req, res) => {
 .sc-service-note svg { flex: none; color: #fbbf24; margin-top: 1px; }
 .sc-service-note strong { color: #fbbf24; font-size: 15px; line-height: 22px; }
 .sc-service-note p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; }
-.sc-service-note time { font-weight: 700; color: #f8fafc; white-space: nowrap; }
+.sc-service-note b { font-weight: 700; color: #f8fafc; }
 .sc-service-note[hidden] { display: none; }
     </style>
     <aside class="sc-service-note" id="sc-service-note" role="status" hidden>
@@ -4573,8 +4573,9 @@ app.get(['/', '/surveys'], async (req, res) => {
       </svg>
       <div>
         <strong>Survey availability update</strong>
-        <p>We're working with our survey provider to resolve a technical issue. We hope to have surveys back by <time datetime="2026-12-31">December 31</time>.</p>
-        <p>Thanks for your patience!</p>
+        <p>Surveys are temporarily unavailable. We're working closely with our survey provider to restore access as soon as possible.</p>
+        <p>We apologize for the inconvenience and appreciate your patience.</p>
+        <p><b>The SurveyCash Team</b></p>
       </div>
     </aside>
     <script>
@@ -4583,7 +4584,7 @@ app.get(['/', '/surveys'], async (req, res) => {
         var statusBox = document.getElementById('sc-survey-status');
         var observer = new MutationObserver(updateNotice);
         function updateNotice() {
-          if (statusBox.hidden || Date.now() >= Date.parse('2027-01-01T00:00:00+01:00')) {
+          if (statusBox.hidden) {
             observer.disconnect();
             note.remove();
             return;
